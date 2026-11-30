@@ -6,6 +6,7 @@ from pymysql import Connection
 from application.services.user_services import UserService
 from infrastructure.db.mysql import mysql_conn
 from .user_deps import check_session
+from .role_router import require_role
 
 router = APIRouter(prefix="/user", tags=["user"])
 
@@ -43,6 +44,15 @@ async def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_co
     resp.set_cookie(key="session_id", value=session_id, httponly=True, max_age=86400)
     return {"message": "Successfully logged in"}
 
+
+@router.post(
+    "/create_user",
+    summary="Создаёт пользователя",
+    description="Эндпоинт который создаёт нового пользователя",
+    status_code=200,
+    response_model=User,
+    dependencies=[Depends(require_role("admin"))]
+)
 
 
 @router.post(
