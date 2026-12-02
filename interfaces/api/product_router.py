@@ -1,7 +1,6 @@
-import pymysql
 from typing import Optional
 from pymysql import Connection
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
 from infrastructure.db.mysql import mysql_conn
@@ -25,9 +24,17 @@ class ProductUpdateSchema(BaseModel):
     description: Optional[str] = None
 
 @router.get("/", summary="Получить все товары")
-async def get_all_products(conn: Connection = Depends(mysql_conn)):
+async def get_all_products(
+    name: Optional[str] = Query(None, description="Фильтр по названию товара"),
+    conn: Connection = Depends(mysql_conn)
+):
     with conn.cursor() as cursor:
-        cursor.execute("SELECT * FROM products ORDER BY product_id DESC")
+        if name:
+            sql = "SELECT * FROM products WHERE product_name LIKE %s ORDER BY product_id DESC"
+            cursor.execute(sql, (f"%{name}%",))
+        else:
+            sql = "SELECT * FROM products ORDER BY product_id DESC"
+            cursor.execute(sql)
         return cursor.fetchall()
 
 @router.post(
@@ -100,46 +107,3 @@ async def delete_product(product_id: int, conn: Connection = Depends(mysql_conn)
         if affected == 0:
             raise HTTPException(status_code=404, detail="Товар не найден")
         return {"message": "Товар удален из каталога"}
-
-class AssignProductRoleSchema(BaseModel):
-    product_id: int
-    role_id: int
-
-@router.post(
-    "/assign-role",
-    status_code=201,
-    summary="Присвоить роль товару",
-    dependencies=[Depends(require_role("admin"))]
-)
-async def assign_role_to_product(
-    data: AssignProductRoleSchema,
-    conn: Connection = Depends(mysql_conn)
-):
-    try:
-        with conn.cursor() as cursor:
-            sql = "INSERT INTO product_roles (product_id, role_id) VALUES (%s, %s)"
-            cursor.execute(sql, (data.product_id, data.role_id))
-            conn.commit()
-            return {"message": "Роль успешно присвоена товару"}
-    except pymysql.IntegrityError:
-        raise HTTPException(
-            status_code=400,
-            detail="Товар или роль не найдены, либо эта роль уже присвоена товару"
-        )
-
-@router.get("/{product_id}/roles", summary="Узнать роли товара")
-async def get_product_roles(product_id: int, conn: Connection = Depends(mysql_conn)):
-    with conn.cursor() as cursor:
-        cursor.execute("SELECT 1 FROM products WHERE product_id = %s", (product_id,))
-        if not cursor.fetchone():
-            raise HTTPException(status_code=404, detail="Товар не найден")
-
-        sql = """
-            SELECT r.role_id, r.role_name
-            FROM roles r
-            JOIN product_roles pr ON r.role_id = pr.role_id
-            WHERE pr.product_id = %s
-            ORDER BY r.role_id ASC
-        """
-        cursor.execute(sql, (product_id,))
-        return cursor.fetchall()
