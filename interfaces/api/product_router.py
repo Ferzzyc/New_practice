@@ -130,7 +130,6 @@ async def assign_role_to_product(
 @router.get("/{product_id}/roles", summary="Узнать роли товара")
 async def get_product_roles(product_id: int, conn: Connection = Depends(mysql_conn)):
     with conn.cursor() as cursor:
-        # Проверяем, существует ли сам товар
         cursor.execute("SELECT 1 FROM products WHERE product_id = %s", (product_id,))
         if not cursor.fetchone():
             raise HTTPException(status_code=404, detail="Товар не найден")
