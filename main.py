@@ -3,6 +3,7 @@ from interfaces.api.user_router import router as user_router
 from interfaces.api.menu_router import router as menu_router
 from interfaces.api.role_router import router as role_router
 from interfaces.api.product_router import router as product_router
+from interfaces.api.cart_router import router as cart_router
 
 app = FastAPI(title="Sakovskii API")
 
@@ -10,4 +11,6 @@ app.include_router(user_router)
 app.include_router(menu_router)
 app.include_router(role_router)
 app.include_router(product_router)
+app.include_router(cart_router)
+
 #uvicorn main:app --reload
