@@ -1,3 +1,4 @@
+from domain.user.roles import UserRoles
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Response
 from pydantic import BaseModel
@@ -51,7 +52,7 @@ async def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_co
     description="Эндпоинт который создаёт нового пользователя",
     status_code=200,
     response_model=User,
-    dependencies=[Depends(require_role("admin"))]
+    dependencies=[Depends(require_role(UserRoles.Administrator))]
 )
 
 

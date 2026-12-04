@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
 from infrastructure.db.mysql import mysql_conn
+from domain.user.roles import UserRoles
 from .role_router import require_role
 
 router = APIRouter(prefix="/products", tags=["Каталог товаров"])
@@ -41,7 +42,7 @@ async def get_all_products(
     "/",
     status_code=201,
     summary="Создать товар",
-    dependencies=[Depends(require_role("admin"))]
+    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
 )
 async def create_product(product: ProductCreateSchema, conn: Connection = Depends(mysql_conn)):
     with conn.cursor() as cursor:
@@ -65,7 +66,7 @@ async def create_product(product: ProductCreateSchema, conn: Connection = Depend
 @router.put(
     "/{product_id}",
     summary="Обновить товар",
-    dependencies=[Depends(require_role("admin"))]
+    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
 )
 async def update_product(
     product_id: int,
@@ -98,7 +99,7 @@ async def update_product(
 @router.delete(
     "/{product_id}",
     summary="Удалить товар",
-    dependencies=[Depends(require_role("admin"))]
+    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
 )
 async def delete_product(product_id: int, conn: Connection = Depends(mysql_conn)):
     with conn.cursor() as cursor:
