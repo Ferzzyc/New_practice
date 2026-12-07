@@ -1,9 +1,9 @@
-from domain.user.roles import UserRoles
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Response
 from pydantic import BaseModel
 from pymysql import Connection
 
+from domain.user.roles import UserRoles
 from application.services.user_services import UserService
 from infrastructure.db.mysql import mysql_conn
 from .user_deps import check_session
@@ -33,7 +33,6 @@ class UserUpdatePatch(BaseModel):
     password: Optional[str] = None
 
 
-
 @router.post("/login", summary="Авторизация пользователя")
 async def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_conn)):
     service = UserService(conn)
@@ -48,20 +47,11 @@ async def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_co
 
 @router.post(
     "/create_user",
-    summary="Создаёт пользователя",
+    summary="Создаёт пользователя (только для администратора)",
     description="Эндпоинт который создаёт нового пользователя",
     status_code=200,
     response_model=User,
     dependencies=[Depends(require_role(UserRoles.Administrator))]
-)
-
-
-@router.post(
-    "/create_user",
-    summary="Создаёт пользователя",
-    description="Эндпоинт который создаёт нового пользователя",
-    status_code=200,
-    response_model=User
 )
 async def create_user(user: User, conn: Connection = Depends(mysql_conn)) -> Optional[User]:
     service = UserService(conn)
@@ -100,12 +90,16 @@ async def get_user(
     return {"user": user}
 
 
-@router.put("/{user_id}", response_model=User, summary="Полное обновление пользователя")
+@router.put(
+    "/{user_id}",
+    response_model=User,
+    summary="Полное обновление пользователя (только для администратора)",
+    dependencies=[Depends(require_role(UserRoles.Administrator))]
+)
 async def update_user_put(
     user_id: int,
     user: User,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = UserService(conn)
     updated_user = service.update_user_full(
@@ -116,12 +110,16 @@ async def update_user_put(
     return User(**updated_user)
 
 
-@router.patch("/{user_id}", response_model=User, summary="Частичное обновление пользователя")
+@router.patch(
+    "/{user_id}",
+    response_model=User,
+    summary="Частичное обновление пользователя (только для администратора)",
+    dependencies=[Depends(require_role(UserRoles.Administrator))]
+)
 async def update_user_patch(
     user_id: int,
     user_data: UserUpdatePatch,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = UserService(conn)
     fields = user_data.model_dump(exclude_unset=True)
@@ -131,11 +129,14 @@ async def update_user_patch(
     return User(**updated_user)
 
 
-@router.delete("/{user_id}", summary="Удаление пользователя")
+@router.delete(
+    "/{user_id}",
+    summary="Удаление пользователя (только для администратора)",
+    dependencies=[Depends(require_role(UserRoles.Administrator))]
+)
 async def delete_user(
     user_id: int,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = UserService(conn)
     deleted = service.delete_user(user_id)

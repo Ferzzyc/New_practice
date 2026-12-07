@@ -47,7 +47,9 @@ def require_role(allowed_roles: Union[UserRoles, list[UserRoles]]):
                     SELECT 1 
                     FROM users_sessions s
                     JOIN user_roles ur ON s.user_id = ur.user_id
-                    WHERE s.session_id = %s AND ur.role_id IN ({placeholders})
+                    WHERE s.user_session_id = %s 
+                    AND s.expires_at > UTC_TIMESTAMP()
+                    AND ur.role_id IN ({placeholders})
                     LIMIT 1
                 """
                 cursor.execute(sql, [session_id, *allowed_ids])
