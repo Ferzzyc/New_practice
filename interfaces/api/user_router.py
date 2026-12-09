@@ -3,11 +3,10 @@ from fastapi import APIRouter, HTTPException, Depends, Response
 from pydantic import BaseModel
 from pymysql import Connection
 
-from domain.user.roles import UserRoles
+from domain.roles.permissions import Permissions
 from application.services.user_services import UserService
 from infrastructure.db.mysql import mysql_conn
-from .user_deps import check_session
-from .role_router import require_role
+from .user_deps import require_permission
 
 router = APIRouter(prefix="/user", tags=["user"])
 
@@ -47,11 +46,11 @@ async def login(resp: Response, user: LogIn, conn: Connection = Depends(mysql_co
 
 @router.post(
     "/create_user",
-    summary="Создаёт пользователя (только для администратора)",
+    summary="Создаёт пользователя (требует user:create)",
     description="Эндпоинт который создаёт нового пользователя",
     status_code=200,
     response_model=User,
-    dependencies=[Depends(require_role(UserRoles.Administrator))]
+    dependencies=[Depends(require_permission(Permissions.UserCreate))]
 )
 async def create_user(user: User, conn: Connection = Depends(mysql_conn)) -> Optional[User]:
     service = UserService(conn)
@@ -61,12 +60,15 @@ async def create_user(user: User, conn: Connection = Depends(mysql_conn)) -> Opt
     return User(**created_user)
 
 
-@router.get("/get_users", summary="Получение всех пользователей (требует вход)")
+@router.get(
+    "/get_users",
+    summary="Получение всех пользователей (требует user:read)",
+    dependencies=[Depends(require_permission(Permissions.UserRead))]
+)
 async def get_users(
     limit: Optional[int] = 10,
     page: Optional[int] = 1,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = UserService(conn)
     users = service.get_all_users()
@@ -77,11 +79,14 @@ async def get_users(
     }
 
 
-@router.get("/{user_id}", summary="Получение пользователя по ID (требует вход)")
+@router.get(
+    "/{user_id}",
+    summary="Получение пользователя по ID (требует user:read)",
+    dependencies=[Depends(require_permission(Permissions.UserRead))]
+)
 async def get_user(
     user_id: int,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = UserService(conn)
     user = service.get_user_by_id(user_id)
@@ -93,8 +98,8 @@ async def get_user(
 @router.put(
     "/{user_id}",
     response_model=User,
-    summary="Полное обновление пользователя (только для администратора)",
-    dependencies=[Depends(require_role(UserRoles.Administrator))]
+    summary="Полное обновление пользователя (требует user:update)",
+    dependencies=[Depends(require_permission(Permissions.UserUpdate))]
 )
 async def update_user_put(
     user_id: int,
@@ -113,8 +118,8 @@ async def update_user_put(
 @router.patch(
     "/{user_id}",
     response_model=User,
-    summary="Частичное обновление пользователя (только для администратора)",
-    dependencies=[Depends(require_role(UserRoles.Administrator))]
+    summary="Частичное обновление пользователя (требует user:update)",
+    dependencies=[Depends(require_permission(Permissions.UserUpdate))]
 )
 async def update_user_patch(
     user_id: int,
@@ -131,8 +136,8 @@ async def update_user_patch(
 
 @router.delete(
     "/{user_id}",
-    summary="Удаление пользователя (только для администратора)",
-    dependencies=[Depends(require_role(UserRoles.Administrator))]
+    summary="Удаление пользователя (требует user:delete)",
+    dependencies=[Depends(require_permission(Permissions.UserDelete))]
 )
 async def delete_user(
     user_id: int,
