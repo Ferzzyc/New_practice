@@ -1,10 +1,10 @@
-from typing import Optional, Union
 import pymysql
 from pymysql.cursors import DictCursor
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
-from domain.user.roles import UserRoles
+from domain.roles.permissions import Permissions
+from .user_deps import require_permission
 
 router = APIRouter(tags=["Roles"])
 
@@ -27,41 +27,11 @@ class AssignRoleSchema(BaseModel):
     user_id: int
     role_id: int
 
-def require_role(allowed_roles: Union[UserRoles, list[UserRoles]]):
-    if isinstance(allowed_roles, UserRoles):
-        roles_list = [allowed_roles]
-    else:
-        roles_list = allowed_roles
-
-    allowed_ids = [role.value for role in roles_list]
-
-    def role_checker(session_id: Optional[str] = Header(None, alias="session-id")):
-        if not session_id:
-            raise HTTPException(status_code=403, detail="У вас нет доступа к этому ресурсу")
-        
-        conn = get_db_connection()
-        try:
-            with conn.cursor() as cursor:
-                placeholders = ", ".join(["%s"] * len(allowed_ids))
-                sql = f"""
-                    SELECT 1 
-                    FROM users_sessions s
-                    JOIN user_roles ur ON s.user_id = ur.user_id
-                    WHERE s.user_session_id = %s 
-                    AND s.expires_at > UTC_TIMESTAMP()
-                    AND ur.role_id IN ({placeholders})
-                    LIMIT 1
-                """
-                cursor.execute(sql, [session_id, *allowed_ids])
-                if not cursor.fetchone():
-                    raise HTTPException(status_code=403, detail="У вас нет доступа к этому ресурсу")
-                return True
-        finally:
-            conn.close()
-            
-    return role_checker
-
-@router.get("/api/roles", summary="Получить все роли")
+@router.get(
+    "/api/roles",
+    summary="Получить все роли (требует role:read)",
+    dependencies=[Depends(require_permission(Permissions.RoleRead))]
+)
 def get_all_roles():
     conn = get_db_connection()
     try:
@@ -71,7 +41,12 @@ def get_all_roles():
     finally:
         conn.close()
 
-@router.post("/api/roles", status_code=201, summary="Создать роль")
+@router.post(
+    "/api/roles",
+    status_code=201,
+    summary="Создать роль (требует role:create)",
+    dependencies=[Depends(require_permission(Permissions.RoleCreate))]
+)
 def create_role(role: RoleSchema):
     conn = get_db_connection()
     try:
@@ -84,7 +59,11 @@ def create_role(role: RoleSchema):
     finally:
         conn.close()
 
-@router.put("/api/roles/{role_id}", summary="Обновить роль")
+@router.put(
+    "/api/roles/{role_id}",
+    summary="Обновить роль (требует role:update)",
+    dependencies=[Depends(require_permission(Permissions.RoleUpdate))]
+)
 def update_role(role_id: int, role: RoleSchema):
     conn = get_db_connection()
     try:
@@ -100,7 +79,11 @@ def update_role(role_id: int, role: RoleSchema):
     finally:
         conn.close()
 
-@router.delete("/api/roles/{role_id}", summary="Удалить роль")
+@router.delete(
+    "/api/roles/{role_id}",
+    summary="Удалить роль (требует role:delete)",
+    dependencies=[Depends(require_permission(Permissions.RoleDelete))]
+)
 def delete_role(role_id: int):
     conn = get_db_connection()
     try:
@@ -113,7 +96,12 @@ def delete_role(role_id: int):
     finally:
         conn.close()
 
-@router.post("/api/users/assign-role", status_code=201, summary="Присвоить роль пользователю")
+@router.post(
+    "/api/users/assign-role",
+    status_code=201,
+    summary="Присвоить роль пользователю (требует role:update)",
+    dependencies=[Depends(require_permission(Permissions.RoleUpdate))]
+)
 def assign_role_to_user(data: AssignRoleSchema):
     conn = get_db_connection()
     try:

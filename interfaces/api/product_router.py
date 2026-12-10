@@ -4,8 +4,8 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel, Field
 
 from infrastructure.db.mysql import mysql_conn
-from domain.user.roles import UserRoles
-from .role_router import require_role
+from domain.roles.permissions import Permissions
+from .user_deps import require_permission
 
 router = APIRouter(prefix="/products", tags=["Каталог товаров"])
 
@@ -17,6 +17,7 @@ class ProductCreateSchema(BaseModel):
     stock_quantity: int = Field(default=0, ge=0, example=15)
     description: Optional[str] = Field(None, example="Беспроводная механическая клавиатура с подсветкой")
 
+
 class ProductUpdateSchema(BaseModel):
     product_name: str
     category: str
@@ -24,7 +25,12 @@ class ProductUpdateSchema(BaseModel):
     stock_quantity: int = Field(..., ge=0)
     description: Optional[str] = None
 
-@router.get("/", summary="Получить все товары")
+
+@router.get(
+    "/",
+    summary="Получить все товары (требует product:read)",
+    dependencies=[Depends(require_permission(Permissions.ProductRead))]
+)
 async def get_all_products(
     name: Optional[str] = Query(None, description="Фильтр по названию товара"),
     conn: Connection = Depends(mysql_conn)
@@ -38,11 +44,12 @@ async def get_all_products(
             cursor.execute(sql)
         return cursor.fetchall()
 
+
 @router.post(
     "/",
     status_code=201,
-    summary="Создать товар",
-    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
+    summary="Создать товар (требует product:create)",
+    dependencies=[Depends(require_permission(Permissions.ProductCreate))]
 )
 async def create_product(product: ProductCreateSchema, conn: Connection = Depends(mysql_conn)):
     with conn.cursor() as cursor:
@@ -63,10 +70,11 @@ async def create_product(product: ProductCreateSchema, conn: Connection = Depend
             "message": "Товар успешно добавлен в каталог"
         }
 
+
 @router.put(
     "/{product_id}",
-    summary="Обновить товар",
-    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
+    summary="Обновить товар (требует product:update)",
+    dependencies=[Depends(require_permission(Permissions.ProductUpdate))]
 )
 async def update_product(
     product_id: int,
@@ -96,10 +104,11 @@ async def update_product(
             raise HTTPException(status_code=404, detail="Товар не найден")
         return {"message": "Данные товара обновлены"}
 
+
 @router.delete(
     "/{product_id}",
-    summary="Удалить товар",
-    dependencies=[Depends(require_role([UserRoles.Administrator, UserRoles.Moderator]))]
+    summary="Удалить товар (требует product:delete)",
+    dependencies=[Depends(require_permission(Permissions.ProductDelete))]
 )
 async def delete_product(product_id: int, conn: Connection = Depends(mysql_conn)):
     with conn.cursor() as cursor:

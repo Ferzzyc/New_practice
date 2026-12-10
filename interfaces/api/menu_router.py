@@ -3,9 +3,10 @@ from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from pymysql import Connection
 
+from domain.roles.permissions import Permissions
 from application.services.menu_service import MenuService
 from infrastructure.db.mysql import mysql_conn
-from .user_deps import check_session
+from .user_deps import require_permission
 
 router = APIRouter(prefix="/menu", tags=["menu"])
 
@@ -36,7 +37,11 @@ class MenuItemUpdatePatch(BaseModel):
     menu_item_sidebar_hidden: Optional[bool] = None
 
 
-@router.get("/get_menu_items", summary="Получение всех пунктов меню")
+@router.get(
+    "/get_menu_items",
+    summary="Получение всех пунктов меню (требует menu:read)",
+    dependencies=[Depends(require_permission(Permissions.MenuRead))]
+)
 async def get_menu_items(conn: Connection = Depends(mysql_conn)):
     service = MenuService(conn)
     items = service.get_all_menu_items()
@@ -45,14 +50,14 @@ async def get_menu_items(conn: Connection = Depends(mysql_conn)):
 
 @router.post(
     "/create_menu_item",
-    summary="Создаёт пункт меню (требует вход)",
+    summary="Создаёт пункт меню (требует menu:create)",
     status_code=201,
-    response_model=MenuItemResponse
+    response_model=MenuItemResponse,
+    dependencies=[Depends(require_permission(Permissions.MenuCreate))]
 )
 async def create_menu_item(
     item: MenuItemCreate,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = MenuService(conn)
     created_item = service.create_menu_item(**item.model_dump())
@@ -62,13 +67,13 @@ async def create_menu_item(
 @router.patch(
     "/{menu_item_id}",
     response_model=MenuItemResponse,
-    summary="Частичное обновление пункта меню (требует вход)"
+    summary="Частичное обновление пункта меню (требует menu:update)",
+    dependencies=[Depends(require_permission(Permissions.MenuUpdate))]
 )
 async def update_menu_item_patch(
     menu_item_id: int,
     item_data: MenuItemUpdatePatch,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = MenuService(conn)
     fields = item_data.model_dump(exclude_unset=True)
@@ -78,11 +83,14 @@ async def update_menu_item_patch(
     return MenuItemResponse(**updated_item)
 
 
-@router.delete("/{menu_item_id}", summary="Удаление пункта меню (требует вход)")
+@router.delete(
+    "/{menu_item_id}",
+    summary="Удаление пункта меню (требует menu:delete)",
+    dependencies=[Depends(require_permission(Permissions.MenuDelete))]
+)
 async def delete_menu_item(
     menu_item_id: int,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = MenuService(conn)
     deleted = service.delete_menu_item(menu_item_id)
@@ -90,7 +98,12 @@ async def delete_menu_item(
         raise HTTPException(status_code=404, detail="Menu item not found")
     return {"detail": f"Menu item {menu_item_id} successfully deleted"}
 
-@router.get("/user/{user_id}", summary="Получение пунктов меню конкретного пользователя")
+
+@router.get(
+    "/user/{user_id}",
+    summary="Получение пунктов меню конкретного пользователя (требует menu:read)",
+    dependencies=[Depends(require_permission(Permissions.MenuRead))]
+)
 async def get_user_menu_items(user_id: int, conn: Connection = Depends(mysql_conn)):
     service = MenuService(conn)
     items = service.get_menu_items_by_user_id(user_id)
@@ -99,13 +112,13 @@ async def get_user_menu_items(user_id: int, conn: Connection = Depends(mysql_con
 
 @router.post(
     "/user/{user_id}/assign/{menu_item_id}",
-    summary="Привязать пункт меню к пользователю (требует вход)"
+    summary="Привязать пункт меню к пользователю (требует menu:update)",
+    dependencies=[Depends(require_permission(Permissions.MenuUpdate))]
 )
 async def assign_menu_to_user(
     user_id: int,
     menu_item_id: int,
-    conn: Connection = Depends(mysql_conn),
-    session_id: str = Depends(check_session)
+    conn: Connection = Depends(mysql_conn)
 ):
     service = MenuService(conn)
     success = service.assign_menu_item_to_user(user_id, menu_item_id)
