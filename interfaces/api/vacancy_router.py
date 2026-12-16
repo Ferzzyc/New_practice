@@ -1,0 +1,113 @@
+from typing import Optional
+from pymysql import Connection
+from fastapi import APIRouter, HTTPException, Depends, Query
+from pydantic import BaseModel, Field
+
+from infrastructure.db.mysql import mysql_conn
+from domain.roles.permissions import Permissions
+from application.services.vacancy_service import VacancyService
+from .user_deps import require_permission
+
+router = APIRouter(prefix="/vacancies", tags=["Вакансии"])
+
+
+class VacancyCreateSchema(BaseModel):
+    title: str = Field(..., min_length=1, max_length=150, example="Python Backend Developer")
+    topic: str = Field(..., min_length=1, max_length=100, example="IT")
+    description: Optional[str] = Field(None, example="Разработка API на FastAPI и MySQL")
+    salary: Optional[str] = Field(None, example="от 150 000 руб.")
+
+
+class VacancyUpdateSchema(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=150)
+    topic: Optional[str] = Field(None, min_length=1, max_length=100)
+    description: Optional[str] = None
+    salary: Optional[str] = None
+    is_archived: Optional[bool] = None
+
+
+@router.get("/", summary="Получить список вакансий (доступно всем)")
+async def get_all_vacancies(
+    topic: Optional[str] = Query(None, description="Фильтр по теме (например: IT, Бухгалтерия, Производство)"),
+    include_archived: bool = Query(False, description="Показывать ли архивные вакансии"),
+    page: int = Query(1, ge=1, description="Номер страницы"),
+    limit: int = Query(10, ge=1, le=100, description="Количество вакансий на странице"),
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    return service.get_vacancies(
+        topic=topic,
+        include_archived=include_archived,
+        page=page,
+        limit=limit
+    )
+
+
+@router.post(
+    "/",
+    status_code=201,
+    summary="Создать вакансию (требует vacancy:create)",
+    dependencies=[Depends(require_permission(Permissions.VacancyCreate))]
+)
+async def create_vacancy(
+    vacancy: VacancyCreateSchema,
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    created = service.create_vacancy(
+        title=vacancy.title,
+        topic=vacancy.topic,
+        description=vacancy.description,
+        salary=vacancy.salary
+    )
+    return created
+
+
+@router.patch(
+    "/{vacancy_id}",
+    summary="Обновить вакансию (требует vacancy:update)",
+    dependencies=[Depends(require_permission(Permissions.VacancyUpdate))]
+)
+async def update_vacancy(
+    vacancy_id: int,
+    vacancy_data: VacancyUpdateSchema,
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    fields = vacancy_data.model_dump(exclude_unset=True)
+    updated = service.update_vacancy_partial(vacancy_id, fields)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Вакансия не найдена")
+    return updated
+
+
+@router.patch(
+    "/{vacancy_id}/archive",
+    summary="Перенести вакансию в архив (требует vacancy:update)",
+    dependencies=[Depends(require_permission(Permissions.VacancyUpdate))]
+)
+async def archive_vacancy(
+    vacancy_id: int,
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    archived = service.archive_vacancy(vacancy_id)
+    if archived is None:
+        raise HTTPException(status_code=404, detail="Вакансия не найдена")
+    return {"message": "Вакансия перенесена в архив", "vacancy": archived}
+
+
+@router.delete(
+    "/{vacancy_id}",
+    summary="Удалить вакансию навсегда (требует vacancy:delete)",
+    dependencies=[Depends(require_permission(Permissions.VacancyDelete))]
+)
+async def delete_vacancy(
+    vacancy_id: int,
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    deleted = service.delete_vacancy(vacancy_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Вакансия не найдена")
+    return {"message": f"Вакансия {vacancy_id} удалена"}

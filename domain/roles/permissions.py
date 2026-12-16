@@ -30,3 +30,8 @@ class Permissions(Enum):
     CartCreate = "cart:create"
     CartUpdate = "cart:update"
     CartDelete = "cart:delete"
+
+    #Vacancy
+    VacancyCreate = "vacancy:create"
+    VacancyUpdate = "vacancy:update"
+    VacancyDelete = "vacancy:delete"
