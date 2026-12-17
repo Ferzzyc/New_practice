@@ -98,7 +98,6 @@ class VacancyService:
     ) -> dict:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
 
-        # Проверяем, не откликался ли пользователь уже на эту вакансию
         cursor.execute(
             "SELECT application_id FROM vacancy_applications WHERE vacancy_id = %s AND user_id = %s",
             (vacancy_id, applicant_id)
