@@ -1,12 +1,13 @@
 from typing import Optional
 from pymysql import Connection
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, BackgroundTasks
 from pydantic import BaseModel, Field
 
 from infrastructure.db.mysql import mysql_conn
+from infrastructure.email.smtp_sender import EmailSender
 from domain.roles.permissions import Permissions
 from application.services.vacancy_service import VacancyService
-from .user_deps import require_permission
+from .user_deps import require_permission, get_current_user
 
 router = APIRouter(prefix="/vacancies", tags=["Вакансии"])
 
@@ -24,6 +25,10 @@ class VacancyUpdateSchema(BaseModel):
     description: Optional[str] = None
     salary: Optional[str] = None
     is_archived: Optional[bool] = None
+
+
+class VacancyApplySchema(BaseModel):
+    cover_letter: Optional[str] = Field(None, max_length=2000, example="Здравствуйте! Хочу откликнуться на вакансию.")
 
 
 @router.get("/", summary="Получить список вакансий (доступно всем)")
@@ -51,16 +56,68 @@ async def get_all_vacancies(
 )
 async def create_vacancy(
     vacancy: VacancyCreateSchema,
+    current_user: dict = Depends(get_current_user),
     conn: Connection = Depends(mysql_conn)
 ):
     service = VacancyService(conn)
     created = service.create_vacancy(
         title=vacancy.title,
         topic=vacancy.topic,
+        created_by=current_user["user_id"],
         description=vacancy.description,
         salary=vacancy.salary
     )
     return created
+
+
+@router.post(
+    "/{vacancy_id}/apply",
+    status_code=201,
+    summary="Откликнуться на вакансию (для авторизованных пользователей)"
+)
+async def apply_to_vacancy(
+    vacancy_id: int,
+    background_tasks: BackgroundTasks,
+    application_data: Optional[VacancyApplySchema] = None,
+    current_user: dict = Depends(get_current_user),
+    conn: Connection = Depends(mysql_conn)
+):
+    service = VacancyService(conn)
+    vacancy = service.get_vacancy_by_id(vacancy_id)
+
+    if not vacancy:
+        raise HTTPException(status_code=404, detail="Вакансия не найдена")
+    if vacancy["is_archived"]:
+        raise HTTPException(status_code=400, detail="Нельзя откликнуться на архивную вакансию")
+
+    cover_letter = application_data.cover_letter if application_data else None
+
+    try:
+        application = service.apply_to_vacancy(
+            vacancy_id=vacancy_id,
+            applicant_id=current_user["user_id"],
+            cover_letter=cover_letter
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    creator_email = vacancy.get("creator_email")
+    if creator_email:
+        email_sender = EmailSender()
+        background_tasks.add_task(
+            email_sender.send_vacancy_application_email,
+            recipient_email=creator_email,
+            vacancy_title=vacancy["title"],
+            applicant_id=current_user["user_id"],
+            applicant_login=current_user["user_login"],
+            cover_letter=cover_letter
+        )
+
+    return {
+        "message": "Отклик успешно отправлен",
+        "application": application,
+        "email_notification_queued": bool(creator_email)
+    }
 
 
 @router.patch(

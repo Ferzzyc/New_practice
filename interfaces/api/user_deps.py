@@ -1,4 +1,5 @@
 from typing import Union
+import pymysql
 from fastapi import Cookie, HTTPException, Depends
 from infrastructure.db.mysql import get_async_conn
 from application.services.session_service import SessionService
@@ -48,3 +49,21 @@ def require_permission(required_permissions: Union[Permissions, list[Permissions
         return session_id
 
     return permission_checker
+
+
+def get_current_user(session_id: str = Depends(check_session)) -> dict:
+    with get_async_conn() as conn:
+        with conn.cursor(cursor=pymysql.cursors.DictCursor) as cursor:
+            sql = """
+                SELECT u.user_id, u.user_login, u.user_email
+                FROM users_sessions s
+                JOIN users u ON s.user_id = u.user_id
+                WHERE s.user_session_id = %s
+                AND s.expires_at > UTC_TIMESTAMP()
+                LIMIT 1
+            """
+            cursor.execute(sql, (session_id,))
+            user = cursor.fetchone()
+            if not user:
+                raise HTTPException(status_code=401, detail="User not found or session expired")
+            return user

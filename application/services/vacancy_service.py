@@ -11,9 +11,13 @@ class VacancyService:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
         cursor.execute(
             """
-            SELECT vacancy_id, title, topic, description, salary, is_archived, created_at
-            FROM vacancies
-            WHERE vacancy_id = %s
+            SELECT 
+                v.vacancy_id, v.title, v.topic, v.description, v.salary, 
+                v.created_by, v.is_archived, v.created_at,
+                u.user_email AS creator_email
+            FROM vacancies v
+            LEFT JOIN users u ON v.created_by = u.user_id
+            WHERE v.vacancy_id = %s
             """,
             (vacancy_id,)
         )
@@ -33,24 +37,25 @@ class VacancyService:
         params = []
 
         if not include_archived:
-            conditions.append("is_archived = 0")
+            conditions.append("v.is_archived = 0")
 
         if topic:
-            conditions.append("topic = %s")
+            conditions.append("v.topic = %s")
             params.append(topic)
 
         where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
-
-        cursor.execute(f"SELECT COUNT(*) AS total FROM vacancies {where_clause}", tuple(params))
+        cursor.execute(f"SELECT COUNT(*) AS total FROM vacancies v {where_clause}", tuple(params))
         total = cursor.fetchone()["total"]
 
         sql = f"""
-            SELECT vacancy_id, title, topic, description, salary, is_archived, created_at
-            FROM vacancies
+            SELECT 
+                v.vacancy_id, v.title, v.topic, v.description, v.salary, 
+                v.created_by, v.is_archived, v.created_at
+            FROM vacancies v
             {where_clause}
-            ORDER BY vacancy_id DESC
+            ORDER BY v.vacancy_id DESC
             LIMIT %s OFFSET %s
         """
         cursor.execute(sql, tuple([*params, limit, offset]))
@@ -68,21 +73,51 @@ class VacancyService:
         self,
         title: str,
         topic: str,
+        created_by: int,
         description: Optional[str] = None,
         salary: Optional[str] = None
     ) -> dict:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
         cursor.execute(
             """
-            INSERT INTO vacancies (title, topic, description, salary, is_archived)
-            VALUES (%s, %s, %s, %s, 0)
+            INSERT INTO vacancies (title, topic, description, salary, created_by, is_archived)
+            VALUES (%s, %s, %s, %s, %s, 0)
             """,
-            (title, topic, description, salary)
+            (title, topic, description, salary, created_by)
         )
         self.connection.commit()
         vacancy_id = cursor.lastrowid
         cursor.close()
         return self.get_vacancy_by_id(vacancy_id)
+
+    def apply_to_vacancy(
+        self,
+        vacancy_id: int,
+        applicant_id: int,
+        cover_letter: Optional[str] = None
+    ) -> dict:
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+
+        # Проверяем, не откликался ли пользователь уже на эту вакансию
+        cursor.execute(
+            "SELECT application_id FROM vacancy_applications WHERE vacancy_id = %s AND user_id = %s",
+            (vacancy_id, applicant_id)
+        )
+        if cursor.fetchone():
+            cursor.close()
+            raise ValueError("Вы уже откликались на эту вакансию")
+
+        cursor.execute(
+            """
+            INSERT INTO vacancy_applications (vacancy_id, user_id, cover_letter)
+            VALUES (%s, %s, %s)
+            """,
+            (vacancy_id, applicant_id, cover_letter)
+        )
+        self.connection.commit()
+        app_id = cursor.lastrowid
+        cursor.close()
+        return {"application_id": app_id, "vacancy_id": vacancy_id, "user_id": applicant_id}
 
     def update_vacancy_partial(self, vacancy_id: int, fields_to_update: dict) -> dict | None:
         if not self.get_vacancy_by_id(vacancy_id):
@@ -97,10 +132,7 @@ class VacancyService:
         for key, value in fields_to_update.items():
             if key in allowed_columns and value is not None:
                 set_clauses.append(f"{key} = %s")
-                if key == "is_archived":
-                    values.append(int(bool(value)))
-                else:
-                    values.append(value)
+                values.append(int(bool(value)) if key == "is_archived" else value)
 
         if not set_clauses:
             return self.get_vacancy_by_id(vacancy_id)
