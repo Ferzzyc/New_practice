@@ -2,6 +2,8 @@ from typing import Optional
 from pymysql import Connection
 from fastapi import APIRouter, HTTPException, Depends, Query, BackgroundTasks
 from pydantic import BaseModel, Field
+from fastapi import APIRouter, HTTPException, Depends, Query, BackgroundTasks, Request
+from application.services.resume_service import ResumeService
 
 from infrastructure.db.mysql import mysql_conn
 from infrastructure.email.smtp_sender import EmailSender
@@ -28,7 +30,9 @@ class VacancyUpdateSchema(BaseModel):
 
 
 class VacancyApplySchema(BaseModel):
+    resume_id: int = Field(..., example=1, description="ID вашего резюме")
     cover_letter: Optional[str] = Field(None, max_length=2000, example="Здравствуйте! Хочу откликнуться на вакансию.")
+
 
 
 @router.get("/", summary="Получить список вакансий (доступно всем)")
@@ -73,33 +77,43 @@ async def create_vacancy(
 @router.post(
     "/{vacancy_id}/apply",
     status_code=201,
-    summary="Откликнуться на вакансию (для авторизованных пользователей)"
+    summary="Откликнуться на вакансию с указанием резюме"
 )
 async def apply_to_vacancy(
     vacancy_id: int,
+    application_data: VacancyApplySchema,
+    request: Request,
     background_tasks: BackgroundTasks,
-    application_data: Optional[VacancyApplySchema] = None,
     current_user: dict = Depends(get_current_user),
     conn: Connection = Depends(mysql_conn)
 ):
-    service = VacancyService(conn)
-    vacancy = service.get_vacancy_by_id(vacancy_id)
+    vacancy_service = VacancyService(conn)
+    vacancy = vacancy_service.get_vacancy_by_id(vacancy_id)
 
     if not vacancy:
         raise HTTPException(status_code=404, detail="Вакансия не найдена")
     if vacancy["is_archived"]:
         raise HTTPException(status_code=400, detail="Нельзя откликнуться на архивную вакансию")
 
-    cover_letter = application_data.cover_letter if application_data else None
+    resume_service = ResumeService(conn)
+    resume = resume_service.get_resume_by_id(application_data.resume_id)
+    if not resume:
+        raise HTTPException(status_code=404, detail="Резюме не найдено")
+    if resume["user_id"] != current_user["user_id"]:
+        raise HTTPException(status_code=403, detail="Вы можете прикрепить только своё резюме")
 
     try:
-        application = service.apply_to_vacancy(
+        application = vacancy_service.apply_to_vacancy(
             vacancy_id=vacancy_id,
             applicant_id=current_user["user_id"],
-            cover_letter=cover_letter
+            resume_id=application_data.resume_id,
+            cover_letter=application_data.cover_letter
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    base_url = str(request.base_url).rstrip("/")
+    resume_url = f"{base_url}/resume/{application_data.resume_id}"
 
     creator_email = vacancy.get("creator_email")
     if creator_email:
@@ -110,12 +124,14 @@ async def apply_to_vacancy(
             vacancy_title=vacancy["title"],
             applicant_id=current_user["user_id"],
             applicant_login=current_user["user_login"],
-            cover_letter=cover_letter
+            resume_url=resume_url,
+            cover_letter=application_data.cover_letter
         )
 
     return {
         "message": "Отклик успешно отправлен",
         "application": application,
+        "resume_url": resume_url,
         "email_notification_queued": bool(creator_email)
     }
 

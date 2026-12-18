@@ -15,7 +15,8 @@ class EmailSender:
         recipient_email: str,
         vacancy_title: str,
         applicant_id: int,
-        applicant_login: str,
+        applicant_login: str,   
+        resume_url: str,
         cover_letter: str | None = None
     ) -> None:
         msg = EmailMessage()
@@ -25,7 +26,8 @@ class EmailSender:
 
         body = (
             f"ID Пользователя: {applicant_id}\n"
-            f"Логин: {applicant_login}"
+            f"Логин: {applicant_login}\n"
+            f"Резюме кандидата: {resume_url}"
         )
         if cover_letter:
             body += f"\nСопроводительное письмо: {cover_letter}"

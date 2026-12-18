@@ -94,6 +94,7 @@ class VacancyService:
         self,
         vacancy_id: int,
         applicant_id: int,
+        resume_id: int,
         cover_letter: Optional[str] = None
     ) -> dict:
         cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
@@ -108,15 +109,20 @@ class VacancyService:
 
         cursor.execute(
             """
-            INSERT INTO vacancy_applications (vacancy_id, user_id, cover_letter)
-            VALUES (%s, %s, %s)
+            INSERT INTO vacancy_applications (vacancy_id, user_id, resume_id, cover_letter)
+            VALUES (%s, %s, %s, %s)
             """,
-            (vacancy_id, applicant_id, cover_letter)
+            (vacancy_id, applicant_id, resume_id, cover_letter)
         )
         self.connection.commit()
         app_id = cursor.lastrowid
         cursor.close()
-        return {"application_id": app_id, "vacancy_id": vacancy_id, "user_id": applicant_id}
+        return {
+            "application_id": app_id,
+            "vacancy_id": vacancy_id,
+            "user_id": applicant_id,
+            "resume_id": resume_id
+        }
 
     def update_vacancy_partial(self, vacancy_id: int, fields_to_update: dict) -> dict | None:
         if not self.get_vacancy_by_id(vacancy_id):
