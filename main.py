@@ -9,6 +9,7 @@ from interfaces.api.user_form_router import router as user_form_router
 from interfaces.api.product_form_router import router as product_form_router
 from interfaces.api.vacancy_router import router as vacancy_router
 from interfaces.api.resume_router import router as resume_router
+from interfaces.api.group_router import router as group_router
 
 app = FastAPI(title="Sakovskii API")
 
@@ -22,6 +23,7 @@ app.include_router(user_form_router)
 app.include_router(product_form_router)
 app.include_router(vacancy_router)
 app.include_router(resume_router)
+app.include_router(group_router)
 
 #uvicorn main:app --reload
 #uv run fastapi dev
