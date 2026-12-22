@@ -148,3 +148,30 @@ class GroupService:
         self.connection.commit()
         cursor.close()
         return True
+
+    def get_group_members_export(self, group_id: int) -> list[dict] | None:
+        cursor = self.connection.cursor(cursor=pymysql.cursors.DictCursor)
+
+        cursor.execute("SELECT group_id FROM `groups` WHERE group_id = %s", (group_id,))
+        if not cursor.fetchone():
+            cursor.close()
+            return None
+
+        cursor.execute(
+            """
+            SELECT 
+                u.user_id,
+                u.user_first_name,
+                u.user_last_name,
+                u.user_login,
+                u.user_email
+            FROM users u
+            INNER JOIN group_users gu ON u.user_id = gu.user_id
+            WHERE gu.group_id = %s
+            ORDER BY u.user_id ASC
+            """,
+            (group_id,)
+        )
+        users = cursor.fetchall()
+        cursor.close()
+        return list(users)

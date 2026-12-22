@@ -1,5 +1,6 @@
+import json
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel
 from pymysql import Connection
 
@@ -8,7 +9,7 @@ from application.services.group_service import GroupService
 
 router = APIRouter(prefix="/groups", tags=["Группы"])
 
-    
+
 class GroupCreate(BaseModel):
     name: str
     description: Optional[str] = None
@@ -129,3 +130,32 @@ def update_group_members(
     if not updated:
         raise HTTPException(status_code=404, detail="Группа не найдена")
     return updated
+
+
+@router.get(
+    "/{group_id}/members/export",
+    summary="Экспортировать участников группы",
+    description="Формирует и скачивает JSON-файл со списком всех пользователей выбранной группы.",
+    responses={
+        200: {
+            "content": {"application/json": {}},
+            "description": "JSON-файл со списком участников группы",
+        }
+    },
+)
+def export_group_members(group_id: int, conn: Connection = Depends(mysql_conn)):
+    service = GroupService(conn)
+    users = service.get_group_members_export(group_id)
+    if users is None:
+        raise HTTPException(status_code=404, detail="Группа не найдена")
+
+    payload = {"users": users}
+    json_content = json.dumps(payload, ensure_ascii=False, indent=2)
+
+    return Response(
+        content=json_content,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="group_{group_id}_members.json"'
+        },
+    )
